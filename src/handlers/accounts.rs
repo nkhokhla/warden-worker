@@ -272,6 +272,7 @@ pub async fn register(
         key: user_symmetric_key,
         private_key: payload.user_asymmetric_keys.encrypted_private_key,
         public_key: payload.user_asymmetric_keys.public_key,
+        key_id: None,
         kdf_type,
         kdf_iterations,
         kdf_memory,
