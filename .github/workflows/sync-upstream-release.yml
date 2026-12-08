@@ -27,9 +27,9 @@ jobs:
           set -euo pipefail
           upstream="qaz741wsd856/warden-worker"
           fork="$GITHUB_REPOSITORY"
-          current_tag=$(gh api "repos/$fork/releases/latest" --jq .tag_name)
+          last_upstream_tag=$(cat UPSTREAM_RELEASE)
           upstream_tag=$(gh api "repos/$upstream/releases/latest" --jq .tag_name)
-          python3 - "$current_tag" "$upstream_tag" <<'PY'
+          python3 - "$last_upstream_tag" "$upstream_tag" <<'PY'
           import re, sys
           current, upstream = sys.argv[1:]
           pattern = re.compile(r'^v(\d+)\.(\d+)\.(\d+)$')
@@ -39,7 +39,7 @@ jobs:
           print('update' if tuple(map(int, b.groups())) > tuple(map(int, a.groups())) else 'current', file=open('/tmp/release-check', 'w'))
           PY
           if [ "$(cat /tmp/release-check)" != update ]; then
-            echo "Fork release $current_tag is current versus upstream $upstream_tag."
+            echo "Last synced upstream release $last_upstream_tag is current versus upstream $upstream_tag."
             exit 0
           fi
           upstream_sha=$(gh api "repos/$upstream/commits/$upstream_tag" --jq .sha)
@@ -51,7 +51,20 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "$upstream_tag" > UPSTREAM_RELEASE
+          git add UPSTREAM_RELEASE
+          git commit -m "chore: record upstream release $upstream_tag"
           git merge --no-edit --no-ff -m "merge: upstream release $upstream_tag" refs/remotes/upstream/release
           git push origin HEAD:main
-          gh release create "$upstream_tag" --target main --title "$upstream_tag (upstream sync)" \
+          current_fork_tag=$(gh api "repos/$fork/releases/latest" --jq .tag_name)
+          next_tag=$(python3 - "$current_fork_tag" <<'PY'
+          import re, sys
+          match = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', sys.argv[1])
+          if not match:
+              raise SystemExit('Latest fork release must be a stable semantic version')
+          major, minor, patch = map(int, match.groups())
+          print(f'v{major}.{minor}.{patch + 1}')
+          PY
+          )
+          gh release create "$next_tag" --target main --title "$next_tag (upstream $upstream_tag)" \
             --notes "Merged upstream stable release $upstream_tag into the Warden Worker fork. The CLI user key ID compatibility patch is retained."
